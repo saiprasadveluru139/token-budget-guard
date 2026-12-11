@@ -4,6 +4,36 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow
 semantic versioning.
 
+## [0.3.0] - 2026-12-11
+
+Shared storage backends: Postgres and Redis.
+
+### Added
+
+- `RedisBudgetStorage` — keeps usage in Redis, shared across every
+  process using that Redis. It accepts any client with the
+  `redis.Redis` `get`/`set` shape (bytes or string values) and a
+  configurable key prefix; this package does not import `redis` itself.
+- `PostgresBudgetStorage` — keeps usage in a Postgres table, created on
+  first use. It accepts a connection factory returning a DB-API-style
+  connection with `%s` placeholders (the `psycopg` / `psycopg2` shape);
+  this package imports no Postgres driver itself. Table name is
+  validated and configurable.
+- Runnable shared-storage demo (`examples/demo_shared_storage.py`):
+  two separate guard instances settle against one Redis-backed budget
+  and each sees the other's usage (in-process Redis stand-in, so the
+  demo runs with no server).
+
+### Notes
+
+- Both backends are covered by tests using fake clients/connections
+  with the real interfaces' shapes — no live Redis or Postgres server
+  is needed to run the suite, and no live-server integration test is
+  claimed.
+- Honest limit, documented in the README and the backend docstrings:
+  the guard's load-modify-save update is serialised inside one process
+  by the storage lock, not by a distributed lock across processes.
+
 ## [0.2.0] - 2026-12-11
 
 Framework wrappers: a one-call helper for direct model calls, and

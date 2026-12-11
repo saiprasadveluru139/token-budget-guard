@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "token-budget-guard"
-version = "0.2.0"
+version = "0.3.0"
 description = "Embed a per-user, per-feature, per-tenant token budget in your own application — reserve tokens before a model call, settle the actual usage after it, with no gateway or proxy to run."
 readme = "README.md"
 requires-python = ">=3.11"

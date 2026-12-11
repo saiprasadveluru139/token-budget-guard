@@ -71,7 +71,7 @@ The helper settles with the usage the provider reported when the response carrie
 - **Model allowlists** — a policy can restrict which models its budget may be spent on; anything else is refused before the call.
 - **Soft-cap downgrade** — past a configurable fraction of the budget (default 80%), `choose_model_for_call` returns a cheaper configured model instead of the requested one; at the hard cap it refuses.
 - **Server-set `max_tokens` cap** — the policy caps the output tokens any single call may request, whatever the caller asks for.
-- **Storage backends** — in-memory (tests, single process) and SQLite (durable, single host) ship in the box; the backend is a small protocol, so Postgres/Redis backends can be supplied by the application.
+- **Storage backends** — in-memory (tests, single process), SQLite (durable, single host), Postgres (durable, shared across processes), and Redis (shared, low-latency) ship in the box, all behind one small protocol. The Postgres and Redis backends take the client or connection your application already has, so this package adds no database driver dependency.
 - **Pluggable token counting** — the built-in estimator is a documented heuristic (about four characters per token); pass your provider's real tokenizer as the counting function when you need exact pre-call counts.
 - **One-call helper** — `run_guarded_model_call` wraps choose/reserve/call/settle for a single model call, releasing the reservation automatically when the call raises.
 - **Framework middleware** — WSGI and ASGI middleware classes put a whole HTTP endpoint under the guard (see below); both are standard-library only, so no framework dependency is added.
@@ -99,20 +99,44 @@ application = WsgiBudgetMiddleware(
 
 If the handler knows the actual usage, it reports it by setting the `token_budget_guard.actual_total_token_count` entry (exported as `ACTUAL_USAGE_REPORT_KEY`) in the WSGI environ or ASGI scope to the provider-reported total; the middleware then settles with that figure instead of the reservation estimate.
 
+## Shared storage: Postgres and Redis
+
+Multi-process deployments need the budget in a shared store. Both backends take the connection or client the application already owns — this package imports neither `psycopg` nor `redis` itself:
+
+```python
+import redis
+from token_budget_guard import RedisBudgetStorage, TokenBudgetGuard
+
+guard = TokenBudgetGuard(policy, storage_backend=RedisBudgetStorage(redis.Redis(...)))
+```
+
+```python
+import psycopg
+from token_budget_guard import PostgresBudgetStorage, TokenBudgetGuard
+
+guard = TokenBudgetGuard(policy, storage_backend=PostgresBudgetStorage(
+    connection_factory=lambda: psycopg.connect(your_connection_string),
+))
+```
+
+The Redis backend stores one key per scope under a configurable prefix (`key_prefix=`, default `token-budget-guard:`). The Postgres backend creates its table on first use (configurable with `table_name=`).
+
 ## Demo
 
 ```bash
 python examples/demo_budget_guard.py
 python examples/demo_middleware.py
+python examples/demo_shared_storage.py
 ```
 
-The first simulates calls against a 1,000-token budget: watch the model downgrade at the soft cap and a later call get refused at the hard cap — with no model ever called for the refused one. The second drives a WSGI endpoint through the middleware: two requests settle at the usage the app reports, and the third is refused with a 429 before the application runs.
+The first simulates calls against a 1,000-token budget: watch the model downgrade at the soft cap and a later call get refused at the hard cap — with no model ever called for the refused one. The second drives a WSGI endpoint through the middleware: two requests settle at the usage the app reports, and the third is refused with a 429 before the application runs. The third shows two separate guard instances sharing one Redis-backed budget (using an in-process Redis stand-in, so it runs with no server).
 
 ## Honest limitations
 
 - The default token estimator is an estimate. Budgets enforced with it are approximate until you plug in a real tokenizer or settle with provider-reported usage (settling is always exact — only the pre-call hold is estimated).
 - The middleware reads the full request body before the handler runs (the reservation needs its token estimate) and replays it to the application; it budgets HTTP requests only — websocket and lifespan scopes pass through untouched.
-- Postgres/Redis backends and a TypeScript port are planned increments, not shipped features; the storage protocol is the extension point for other backends today.
+- The guard updates a scope by loading its snapshot, changing it, and saving it back. The storage lock serialises that sequence inside one process, but it is not a distributed lock across processes — under exact-same-instant contention on one scope from many processes, the shared backends behave as a last-writer-wins store. Budgets remain a strong guardrail, not a transactional ledger.
+- A TypeScript port is a planned increment, not a shipped feature.
 - This is a new project (December 2026). It has no production adoption yet; issues and pull requests are welcome.
 
 ## Development
