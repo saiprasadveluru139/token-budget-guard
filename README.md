@@ -136,8 +136,20 @@ The first simulates calls against a 1,000-token budget: watch the model downgrad
 - The default token estimator is an estimate. Budgets enforced with it are approximate until you plug in a real tokenizer or settle with provider-reported usage (settling is always exact — only the pre-call hold is estimated).
 - The middleware reads the full request body before the handler runs (the reservation needs its token estimate) and replays it to the application; it budgets HTTP requests only — websocket and lifespan scopes pass through untouched.
 - The guard updates a scope by loading its snapshot, changing it, and saving it back. The storage lock serialises that sequence inside one process, but it is not a distributed lock across processes — under exact-same-instant contention on one scope from many processes, the shared backends behave as a last-writer-wins store. Budgets remain a strong guardrail, not a transactional ledger.
-- A TypeScript port is a planned increment, not a shipped feature.
+- The TypeScript port (in `typescript/`) covers the guard, the one-call helper, and the in-memory, file, and key-value-client storage backends; the WSGI/ASGI middleware and the SQLite/Postgres backends are Python-only for now, and the TypeScript package is not on npm yet.
 - This is a new project (December 2026). It has no production adoption yet; issues and pull requests are welcome.
+
+## TypeScript
+
+The same library for TypeScript/JavaScript applications lives in
+[`typescript/`](typescript/README.md): the same policy, scope, and
+reserve → settle semantics, the same snapshot field names on disk, an
+async `runGuardedModelCall` (TypeScript model clients are
+promise-based), and in-memory, file, and key-value-client (bring your
+own synchronous Redis-shaped client) storage backends. Its demo
+reproduces the Python demo exactly: settle 420 + 400, downgrade to the
+small model at the soft cap, settle 150, and the next call refused at
+the hard cap before any model call.
 
 ## Development
 

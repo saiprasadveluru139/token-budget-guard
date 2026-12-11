@@ -4,6 +4,39 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow
 semantic versioning.
 
+## [0.4.0] - 2026-12-11
+
+TypeScript port of the core library, in `typescript/`.
+
+### Added
+
+- TypeScript `TokenBudgetGuard` with the Python package's exact
+  semantics: `BudgetPolicy` / `BudgetScope` validation, reserve →
+  settle / release, model allowlists, the server-set per-call output
+  cap, soft-cap downgrade via `chooseModelForCall`, and budget-period
+  rollover. Snapshot serialization uses the same JSON field names the
+  Python package writes.
+- TypeScript storage backends behind the same small interface:
+  `InMemoryBudgetStorage`, `FileBudgetStorage` (one JSON file,
+  rewritten atomically), and `KeyValueBudgetStorage` (any synchronous
+  get/set client the application supplies — no store driver imported).
+- Async `runGuardedModelCall`: choose-with-downgrade → reserve → call
+  → settle in one helper, releasing on failure and settling with the
+  provider-reported `usage.total_tokens` or, when unreported, at the
+  full reserved amount. (Async because TypeScript model clients are
+  promise-based; the reservation is still taken synchronously first.)
+- Runnable TypeScript demo reproducing the Python demo's numbers
+  exactly (settle 420 + 400, downgrade at the soft cap, settle 150,
+  next call refused at the hard cap), a TypeScript README, and a CI
+  job running the TypeScript suite (18 tests) on every push.
+
+### Notes
+
+- The WSGI/ASGI middleware and the SQLite/Postgres backends remain
+  Python-only in this version; the TypeScript package is not published
+  to npm yet.
+- No Python behaviour changed in this release.
+
 ## [0.3.0] - 2026-12-11
 
 Shared storage backends: Postgres and Redis.
