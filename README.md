@@ -131,6 +131,16 @@ python examples/demo_shared_storage.py
 
 The first simulates calls against a 1,000-token budget: watch the model downgrade at the soft cap and a later call get refused at the hard cap — with no model ever called for the refused one. The second drives a WSGI endpoint through the middleware: two requests settle at the usage the app reports, and the third is refused with a 429 before the application runs. The third shows two separate guard instances sharing one Redis-backed budget (using an in-process Redis stand-in, so it runs with no server).
 
+## Stability (1.0)
+
+Version 1.0 declares the stable surface: the Python API
+(`TokenBudgetGuard` reserve → settle / release, `BudgetPolicy`,
+`BudgetScope`), the storage protocol and the snapshot JSON format
+(shared byte-for-byte in field names with the TypeScript port),
+`run_guarded_model_call`, and the WSGI/ASGI middleware. None of these
+will change incompatibly in 1.x. There is no behaviour change from
+0.4.0 in this release.
+
 ## Honest limitations
 
 - The default token estimator is an estimate. Budgets enforced with it are approximate until you plug in a real tokenizer or settle with provider-reported usage (settling is always exact — only the pre-call hold is estimated).

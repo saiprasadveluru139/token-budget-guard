@@ -23,7 +23,7 @@ from .web_framework_middleware import (
     budget_scope_from_headers,
 )
 
-__version__ = "0.4.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "ACTUAL_USAGE_REPORT_KEY",

@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow
 semantic versioning.
 
+## [1.0.0] - 2026-12-11
+
+First stable release. No behaviour change from 0.4.0 — this release
+declares the 1.x surface stable:
+
+### Stable surface
+
+- **Python API** — `TokenBudgetGuard` with reserve → settle / release
+  semantics, `choose_model_for_call` soft-cap downgrade, `BudgetPolicy`
+  / `BudgetScope` / `BudgetStatus`, and the `BudgetExceededError` /
+  `ModelNotAllowedError` / `UnknownReservationError` errors.
+- **Storage protocol and snapshot format** — the small storage
+  protocol, the four Python backends (in-memory, SQLite, Postgres,
+  Redis), and the snapshot JSON field names, which the TypeScript
+  port writes identically, will not change incompatibly in 1.x.
+- **One-call helper and middleware** — `run_guarded_model_call`, the
+  WSGI and ASGI middleware classes, `budget_scope_from_headers`, and
+  the `ACTUAL_USAGE_REPORT_KEY` environ/scope entry.
+- **TypeScript core** — `TokenBudgetGuard`, `runGuardedModelCall`,
+  and the in-memory, file, and key-value-client backends in
+  `typescript/`, with the same semantics and snapshot format.
+
+### Known limitations (unchanged from 0.4.x)
+
+- The default token estimator is approximate; settling with
+  provider-reported usage is exact, only the pre-call hold is
+  estimated.
+- A scope is updated by load-modify-save under a per-process lock; the
+  shared backends are not a distributed lock across processes.
+- The WSGI/ASGI middleware and the SQLite/Postgres backends remain
+  Python-only; the TypeScript package is not published to npm yet.
+- PyPI publication is still blocked on the pending trusted publisher
+  for this project on pypi.org; installing from the GitHub repository
+  works today.
+
 ## [0.4.0] - 2026-12-11
 
 TypeScript port of the core library, in `typescript/`.
