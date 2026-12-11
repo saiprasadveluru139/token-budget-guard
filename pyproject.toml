@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "token-budget-guard"
+version = "0.1.0"
+description = "Embed a per-user, per-feature, per-tenant token budget in your own application — reserve tokens before a model call, settle the actual usage after it, with no gateway or proxy to run."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Sai Prasad Veluru" }]
+keywords = ["llm", "token-budget", "cost-control", "rate-limiting", "ai-costs"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/saiprasadveluru139/token-budget-guard"
+Repository = "https://github.com/saiprasadveluru139/token-budget-guard"
+Changelog = "https://github.com/saiprasadveluru139/token-budget-guard/blob/main/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
