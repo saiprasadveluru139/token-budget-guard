@@ -9,7 +9,7 @@ from .budget_guard import (
     UnknownReservationError,
 )
 from .budget_policy import BudgetPolicy, BudgetScope
-from .budget_storage import InMemoryBudgetStorage, SqliteBudgetStorage
+from .budget_storage import InMemoryBudgetStorage, PostgresBudgetStorage, RedisBudgetStorage, SqliteBudgetStorage
 from .guarded_model_call import (
     GuardedModelCallResult,
     extract_reported_total_token_count,
@@ -36,6 +36,8 @@ __all__ = [
     "GuardedModelCallResult",
     "InMemoryBudgetStorage",
     "ModelNotAllowedError",
+    "PostgresBudgetStorage",
+    "RedisBudgetStorage",
     "SqliteBudgetStorage",
     "TokenBudgetGuard",
     "UnknownReservationError",
