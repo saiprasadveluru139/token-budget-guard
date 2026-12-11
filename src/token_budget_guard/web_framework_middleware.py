@@ -172,3 +172,97 @@ class WsgiBudgetMiddleware:
         # fresh stream over the bytes just consumed.
         environ["wsgi.input"] = io.BytesIO(request_body_bytes)
         return request_body_bytes.decode("utf-8", errors="replace")
+
+
+class AsgiBudgetMiddleware:
+    """ASGI middleware with the same reserve → settle behaviour as the WSGI one.
+
+    Non-HTTP scopes (lifespan, websocket) pass straight through to the
+    application: this middleware budgets HTTP requests only. The request
+    body is read in full before the application runs — the reservation
+    needs its token estimate — and replayed to the application through a
+    replacement ``receive`` callable, so the application still sees the
+    body exactly as the client sent it.
+    """
+
+    def __init__(
+        self,
+        asgi_application: Callable,
+        budget_guard: TokenBudgetGuard,
+        scope_extractor: ScopeExtractorFunction,
+        requested_model_name: str,
+        maximum_output_tokens_per_request: int,
+    ) -> None:
+        self._asgi_application = asgi_application
+        self._budget_guard = budget_guard
+        self._scope_extractor = scope_extractor
+        self._requested_model_name = requested_model_name
+        self._maximum_output_tokens_per_request = maximum_output_tokens_per_request
+
+    async def __call__(self, scope: dict, receive: Callable, send: Callable) -> None:
+        if scope.get("type") != "http":
+            await self._asgi_application(scope, receive, send)
+            return
+        headers = {
+            header_name.decode("latin-1").lower(): header_value.decode("latin-1")
+            for header_name, header_value in scope.get("headers", [])
+        }
+        budget_scope = self._scope_extractor(headers)
+        request_body_bytes, receive_replay = await self._read_request_body(receive)
+        try:
+            reservation = self._budget_guard.reserve_for_prompt_text(
+                budget_scope,
+                self._requested_model_name,
+                request_body_bytes.decode("utf-8", errors="replace"),
+                maximum_output_tokens=self._maximum_output_tokens_per_request,
+            )
+        except BudgetExceededError as budget_error:
+            response_body = _budget_exceeded_response_body(budget_error)
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 429,
+                    "headers": [
+                        (b"content-type", b"application/json"),
+                        (b"content-length", str(len(response_body)).encode("latin-1")),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": response_body})
+            return
+        try:
+            await self._asgi_application(scope, receive_replay, send)
+        except BaseException:
+            self._budget_guard.release(reservation)
+            raise
+        reported_total_token_count = _reported_actual_usage(scope)
+        self._budget_guard.settle(
+            reservation,
+            reported_total_token_count
+            if reported_total_token_count is not None
+            else reservation.reserved_token_count,
+        )
+
+    @staticmethod
+    async def _read_request_body(receive: Callable) -> tuple[bytes, Callable]:
+        """Consume the request body, and build a receive that replays it."""
+        collected_body_chunks: list[bytes] = []
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                break
+            if message["type"] == "http.request":
+                collected_body_chunks.append(message.get("body", b""))
+                if not message.get("more_body", False):
+                    break
+        full_request_body = b"".join(collected_body_chunks)
+        replay_has_been_sent = False
+
+        async def receive_replay() -> dict:
+            nonlocal replay_has_been_sent
+            if not replay_has_been_sent:
+                replay_has_been_sent = True
+                return {"type": "http.request", "body": full_request_body, "more_body": False}
+            return await receive()
+
+        return full_request_body, receive_replay
