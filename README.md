@@ -47,6 +47,23 @@ guard.settle(reservation, actual_total_token_count=response.usage.total_tokens)
 
 Reserving first is what makes the budget hold under concurrency: simultaneous calls each see the others' reservations, so ten parallel requests cannot all slip under the cap at once.
 
+For the common one-prompt-in, one-response-out call, `run_guarded_model_call` does all four steps (choose the model with soft-cap downgrade, reserve, call, settle or release on failure) in one helper:
+
+```python
+from token_budget_guard import run_guarded_model_call
+
+result = run_guarded_model_call(
+    guard, scope,
+    requested_model_name="your-model-name",
+    prompt_text=prompt_text,
+    maximum_output_tokens=1_000,
+    model_call_function=call_your_model,  # called with model_name=..., maximum_output_tokens=...
+)
+answer = result.model_response
+```
+
+The helper settles with the usage the provider reported when the response carries one (`usage.total_tokens`, attribute or JSON shape); when no usage can be read it settles at the full reserved amount, so an unreported call is never free.
+
 ## What it does
 
 - **Per-scope budgets** — a scope is any combination of user, feature, and tenant; each gets its own counter and its own period.
@@ -56,19 +73,46 @@ Reserving first is what makes the budget hold under concurrency: simultaneous ca
 - **Server-set `max_tokens` cap** — the policy caps the output tokens any single call may request, whatever the caller asks for.
 - **Storage backends** — in-memory (tests, single process) and SQLite (durable, single host) ship in the box; the backend is a small protocol, so Postgres/Redis backends can be supplied by the application.
 - **Pluggable token counting** — the built-in estimator is a documented heuristic (about four characters per token); pass your provider's real tokenizer as the counting function when you need exact pre-call counts.
+- **One-call helper** — `run_guarded_model_call` wraps choose/reserve/call/settle for a single model call, releasing the reservation automatically when the call raises.
+- **Framework middleware** — WSGI and ASGI middleware classes put a whole HTTP endpoint under the guard (see below); both are standard-library only, so no framework dependency is added.
+
+## Framework middleware
+
+When the token spend happens inside an HTTP endpoint, wrap the application instead of the call. The middleware identifies the budget scope from the request headers, reserves the estimated request-body tokens plus a configured output allowance before the handler runs, and settles afterwards. Over budget, the handler is never called and the client gets a `429` with a JSON explanation.
+
+```python
+from token_budget_guard import (
+    BudgetPolicy, TokenBudgetGuard, WsgiBudgetMiddleware, budget_scope_from_headers,
+)
+
+guard = TokenBudgetGuard(BudgetPolicy(token_budget_for_the_period=100_000))
+application = WsgiBudgetMiddleware(
+    your_wsgi_application,          # Django, Flask, or any WSGI app
+    guard,
+    scope_extractor=lambda headers: budget_scope_from_headers(headers, feature_name="chat"),
+    requested_model_name="your-model-name",
+    maximum_output_tokens_per_request=1_000,
+)
+```
+
+`AsgiBudgetMiddleware` takes the same arguments and wraps any ASGI application (FastAPI, Starlette, or a bare ASGI callable); non-HTTP scopes pass straight through. The scope extractor receives the headers as a mapping with lower-cased names; `budget_scope_from_headers` reads `x-user-id` / `x-tenant-id`, and any callable returning a `BudgetScope` works.
+
+If the handler knows the actual usage, it reports it by setting the `token_budget_guard.actual_total_token_count` entry (exported as `ACTUAL_USAGE_REPORT_KEY`) in the WSGI environ or ASGI scope to the provider-reported total; the middleware then settles with that figure instead of the reservation estimate.
 
 ## Demo
 
 ```bash
 python examples/demo_budget_guard.py
+python examples/demo_middleware.py
 ```
 
-Simulates calls against a 1,000-token budget: watch the model downgrade at the soft cap and a later call get refused at the hard cap — with no model ever called for the refused one.
+The first simulates calls against a 1,000-token budget: watch the model downgrade at the soft cap and a later call get refused at the hard cap — with no model ever called for the refused one. The second drives a WSGI endpoint through the middleware: two requests settle at the usage the app reports, and the third is refused with a 429 before the application runs.
 
 ## Honest limitations
 
 - The default token estimator is an estimate. Budgets enforced with it are approximate until you plug in a real tokenizer or settle with provider-reported usage (settling is always exact — only the pre-call hold is estimated).
-- v0.1 is the Python core. Framework wrappers, Postgres/Redis backends, and a TypeScript port are planned increments, not shipped features.
+- The middleware reads the full request body before the handler runs (the reservation needs its token estimate) and replays it to the application; it budgets HTTP requests only — websocket and lifespan scopes pass through untouched.
+- Postgres/Redis backends and a TypeScript port are planned increments, not shipped features; the storage protocol is the extension point for other backends today.
 - This is a new project (December 2026). It has no production adoption yet; issues and pull requests are welcome.
 
 ## Development
