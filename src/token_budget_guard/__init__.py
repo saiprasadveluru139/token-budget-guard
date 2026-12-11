@@ -16,10 +16,16 @@ from .guarded_model_call import (
     run_guarded_model_call,
 )
 from .token_counting import estimate_token_count, estimate_token_count_for_messages
+from .web_framework_middleware import (
+    ACTUAL_USAGE_REPORT_KEY,
+    WsgiBudgetMiddleware,
+    budget_scope_from_headers,
+)
 
 __version__ = "0.1.0"
 
 __all__ = [
+    "ACTUAL_USAGE_REPORT_KEY",
     "BudgetExceededError",
     "BudgetPolicy",
     "BudgetReservation",
@@ -31,6 +37,8 @@ __all__ = [
     "SqliteBudgetStorage",
     "TokenBudgetGuard",
     "UnknownReservationError",
+    "WsgiBudgetMiddleware",
+    "budget_scope_from_headers",
     "estimate_token_count",
     "estimate_token_count_for_messages",
     "extract_reported_total_token_count",
